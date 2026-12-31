@@ -1,6 +1,7 @@
 # STATUS
 
 - 最新（2026-12-31 上午，备用机实测 + C 审查 `PASS_WITH_NOTES`）：
+  - **T-006（w35）PASS_WITH_NOTES（C，2026-12-31）**：备用机 netsh trace 两轮观测（08:54:18–08:55:22 UTC+8），2/2 轮 `valid=True`、`allValid=True`；脚本 M1–M5 修改后 SHA256 `3BD44E4366B225FFC2010FB2EE73995F415F4E66F18EB1BFE0722A9AA2614DFE`（WinRM session 0 拒跑测试通过：仅拒跑 FATAL，无 CLICK/CAPTURE/FINALLY CLICK）。结果：GUI 断开再连 2/2 成功、约 4 s 恢复、未触发 45s 补点、SkyCore/Helper PID 前后 14004/4264 不变；重连阶段公网 TCP 只指向 `<relay-ip>`（约 20 个高位端口；两轮 SYN 125–126、SYN-ACK 127–128 基本均有应答，用途未定），未见备用中继；断开窗口非中继公网端点共 18 个（9 个两轮均有；主要 `:443`，部分 netstat 归属八戒 GUI PID 12504，其余短流未归属），属断开期间真实出口直连，不能算 SkyCore 行为或备用中继；全抓包 UDP 443=0，公网 UDP 仅每轮 3 条 DNS 查询（重连阶段、3 个不同公网 DNS 服务器；源端口未命中 0.7s 采样，不能归因于 SkyCore；本机 UDP :53 属 svchost SharedAccess PID 3440）；IPv6 if=7 默认路由为未覆盖缺口。限制：阶段按首包归类、流整段聚合、流数≠新建连接、包数含后续阶段；不能推出“SkyCore 不需要 UDP/DNS”“没有备用中继”“IPv6 无直连”。报告 `reports/m2/20261231-t006-w35-observe-evidence.md`（本地，gitignored）；ETL 已按 C 裁决于 2026-12-31 09:05:03 +08:00 删除，`c1/c2_summary.json`、`summary.json`、`samples.jsonl`、运行日志与全部 SHA 留备用机 `C:\wfp-t006-run\run_20261231_085418`（仅管理员可读，不入仓）。下一步 T-008 优先（M2 仍未放行）、T-007（G）可并行、T-003b 排后。
   - **T-004（H2b）PASS_WITH_NOTES（C）**：备用机 20/20 轮篡改检出、20/20 恢复（删 permit/block、改端口、去 PERSISTENT、同子层多余规则、隐藏 SD 多余规则、撤读权限、普通用户写尝试）。边界：仅备用机；TEST-NET 假上游、显式 TUN LUID；未做重启/断电；无 pktmon 抓包；八戒/SkyCore 运行中。
   - 通过口径为「提权 verify 检出 + 恢复」。标准用户无全局枚举权限，健康态 verify 恒 exit 40（`ENUM FAIL ... rc=0x00000005`），**维持 fail-closed 不改代码**，因此标准用户进程**不能拿 verify 当启动门禁**；标准用户直查检出证据为具体 `MISSING`/`MISMATCH`/`reason=flags` 行（已补 R4 原始行 `MISMATCH name=permit-upstream-tun reason=flags flags=0x00000000`、RC=40）。R8/R16 的 apply/cleanup exit 3 为程序自身提权检查（非 WFP ACL 证据），ACL 证据为 delFilter/delSub 失败与事后提权 verify=0。证据目录 `C:\wfp-t004-run\out2\`。
   - **CLI 加固已落实**：`--upstream`、`--prev-upstream`、`--tun-luid`、`--allow-sid` 重复传参均改为 exit 2（`wfpctl.cs` 本地 commit `edf50ee`，编译产物 SHA256 `0381F450EDCE3BB9F2150F56A44371C373894586EE17AF0537E0857BDB5CB712`）。备用机实测 4 种重复参数 exit 2 且不写规则（拒绝后 verify 仍 40），正常 apply/verify/cleanup 全 0/0/0。
@@ -17,10 +18,11 @@
   - **规则语义通过**（按 Claude v03 Q1-C 拆分：`permit-relay` = SkyCore AppId + `<relay-ip>` + TCP `<relay-port>` + 物理网卡 LUID，仅 V4；业务上游仍 `permit-tun` 仅按 TUN 接口放行不绑程序路径）：窗口内其他程序 → LAN 被阻；被放行 AppId → LAN 其他目的被阻；其他程序 → 中继绑物理网卡被阻；被放行 AppId → 中继绑物理网卡 OK；被放行 AppId → 中继 auto（自动选路经 TUN）OK；真实 SkyCore 既有到中继的 TCP 连接持续未断；退出后恢复。证据 `reports/m2/20261230-rule-semantics-evidence.md`。
   - **Gemini parallel_m1 包已在主力机（Windows / Python 3.13.16）实测**：6 个 Python 文件 `py_compile` 通过；`tests/run_self_tests.py` 15/15 OK；`validate_contract.py` 示例 site / release-lock 通过；`check_status_redaction.py` 对本脱敏后 STATUS.md 返回 `{"ok": true}`（exit 0），负向对照（真实公网 ip:port + 用户路径）正确拦截（exit 1）。检查器已收入 `scripts/check_status_redaction.py`。
 - 卡在哪 / 未验：
-  - 备用机已恢复在线；w35（SkyCore 是否依赖 UDP / 备用中继 / 自身 DNS）尚未执行——改用 `netsh trace` 并配合 netstat/Get-NetUDPEndpoint（或进程级 ETW），过滤不沿用 TEST-NET、同会话 canary，脚本先送 C 审（见 T-006）；
+  - T-006（w35）已完成 PASS_WITH_NOTES（见上）；备用机已恢复在线；v2.1 H2a 剩余项 T-008（已建立连接、断 TUN、SkyCore 退出/重启、网卡新增/重建、重启持久性、普通防火墙对照；机主在场、脚本先送 C 审）尚未开始；
   - v2.1 验收表 H2b「20/20 次」重复性目前只做了 1 轮四场景；
   - 真实 SkyCore 路径下「窗口内新发起中继连接」未单独强测（仅观察到既有 ESTABLISHED 持续）；
   - WSL2 归因已做（Docker 经宿主 26800）；独立 WSL2 发行版 NAT 路径仍未验（WinRM 下 wsl -l -v 无可用发行版）；mock 套装未与真实沙箱/WFP 联调，Windows 下 SO_LINGER RST、特权 53 端口绑定未验证。
 - 下一步：
+  - **T-008 优先**（M2 仍未放行）：脚本先送 C 审，机主在场；按 C 建议纳入 IPv6 路径、已建立连接断 TUN 后是否存活、断开期间 GUI 等进程直连。
+  - T-007（G，公开输入需脱敏）可并行；T-003b 不阻塞，排后。
   - **公开 STATUS 推送流程**：推前必跑 `python scripts/check_status_redaction.py STATUS.md`，非 0 退出则停；正文只用 `<relay-ip>` / `<relay-port>` 占位。注意：公开仓历史旧 commit 仍保留真实中继 IP/端口（无删史工具），是否处理待用户决定。
-  - **C 最终裁决后的下一步**：T-006（w35，netsh trace 脚本先送 C 审；触发重连会断代理，需机主在场）；T-008（H2a 剩余项：已建立连接、断 TUN、SkyCore 退出/重启、网卡新增/重建、重启持久性、普通防火墙对照；机主在场、脚本先送 C 审）；T-003b `configRevision`；T-007（G，验收用例表）；T-005 报告/文档/脚本入库收尾已完成。
